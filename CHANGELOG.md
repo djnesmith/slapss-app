@@ -21,6 +21,10 @@ GitHub Releases are generated from it.
 - Fixed: the per-calendar Google account option (Settings → Calendars) was missing from some calendars. If you had renamed a Google account in System Settings — common for a work Google Workspace account — its calendars were the ones that lost the option. Every calendar now offers it.
 - Removed: upstream's App Store rating prompt (added in 2.2.3). This build doesn't come from the App Store, so it never asks.
 
+## v2.4.1 — November 30, 2026
+
+- This fork does not ship upstream's 2.4.1 changes: they are all the App Store rating prompt, which the fork removes (FORK-FEATURES.md, feature #8).
+
 ## v2.4.0 — November 23, 2026
 
 - **New:** Connect your **Google Calendar** account directly inside Slapss with read-only OAuth, no macOS Calendar.app setup required. Tokens stay in your Mac's Keychain.
