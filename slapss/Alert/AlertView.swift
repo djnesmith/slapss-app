@@ -58,6 +58,27 @@ enum AlertState: Equatable {
     // state still drives the dot color and label.
 }
 
+/// Captures the subset of time that changes what `AlertView` renders, so the
+/// 1-second timer only mutates `tick` (and re-evaluates `body`) when the alert
+/// state or displayed countdown bucket changes.
+struct AlertDisplayKey: Equatable {
+    let state: AlertState
+    let bucket: Int
+
+    init(now: Date, start: Date) {
+        let interval = start.timeIntervalSince(now)
+        let state = AlertState.compute(now: now, start: start)
+        self.state = state
+        switch state {
+        case .upcoming, .live, .late:
+            self.bucket = max(0, Int(abs(interval) / 60))
+        case .imminent:
+            let secs = max(0, Int(interval))
+            self.bucket = secs > 5 ? secs : 0
+        }
+    }
+}
+
 // MARK: - AlertView
 
 struct AlertView: View {
@@ -164,7 +185,13 @@ struct AlertView: View {
         // cover the screen.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
-        .onReceive(timer) { tick = $0 }
+        .onReceive(timer) { now in
+            if AlertDisplayKey(now: now, start: meeting.startDate)
+                != AlertDisplayKey(now: tick, start: meeting.startDate)
+            {
+                tick = now
+            }
+        }
         .onChange(of: state) { _, new in
             if new == .late && !reduceMotion { nudge += 1 }
         }
@@ -638,12 +665,17 @@ struct AlertView: View {
     // MARK: - Platform detection
 
     private var platformBadge: some View {
-        let url = meeting.joinURL?.absoluteString.lowercased() ?? ""
         let color: Color
-        if url.contains("zoom.us") { color = Color(rgb: 0x3a8ad0) }
-        else if url.contains("teams.microsoft") || url.contains("teams.live") { color = Color(rgb: 0x6b6cd0) }
-        else if url.contains("meet.google") { color = Color(rgb: 0x3aa86b) }
-        else { color = Color(rgb: 0x888888) }
+        switch meeting.joinURL.flatMap(MeetingProvider.resolve) {
+        case .zoom:
+            color = Color(rgb: 0x3a8ad0)
+        case .teams, .teamsLive:
+            color = Color(rgb: 0x6b6cd0)
+        case .googleMeet:
+            color = Color(rgb: 0x3aa86b)
+        default:
+            color = Color(rgb: 0x888888)
+        }
 
         return ZStack {
             RoundedRectangle(cornerRadius: 6).fill(color)
@@ -655,22 +687,25 @@ struct AlertView: View {
     }
 
     private var joinLabel: String {
-        let url = meeting.joinURL?.absoluteString.lowercased() ?? ""
-        if url.contains("zoom.us") { return lm["alert.join.zoom"] }
-        if url.contains("teams.microsoft") || url.contains("teams.live") { return lm["alert.join.teams"] }
-        if url.contains("meet.google") { return lm["alert.join.meet"] }
-        if url.contains("webex.com") { return lm["alert.join.webex"] }
-        return lm["alert.join.generic"]
+        switch meeting.joinURL.flatMap(MeetingProvider.resolve) {
+        case .zoom:
+            return lm["alert.join.zoom"]
+        case .teams, .teamsLive:
+            return lm["alert.join.teams"]
+        case .googleMeet:
+            return lm["alert.join.meet"]
+        case .webex:
+            return lm["alert.join.webex"]
+        default:
+            return lm["alert.join.generic"]
+        }
     }
 
     // MARK: - Time formatting
 
     /// Respects the user's 12/24-hour preference from System Settings.
     private func timeString(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateStyle = .none
-        f.timeStyle = .short
-        return f.string(from: date)
+        MeetingEvent.formatShortTime(date)
     }
 }
 

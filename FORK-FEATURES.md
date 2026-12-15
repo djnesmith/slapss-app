@@ -4,11 +4,15 @@ Read this before merging upstream. Every item must still work after the merge.
 
 Branch: `main`. Merge `upstream/main` in (never rebase) and take upstream's version numbers as they are.
 
-Test suite (covers most items below):
+Based on upstream v2.4.2 (`d1ca7db`, merged 2026-12-15).
+
+Test suite (covers most items below). The tests are hosted in the app, so this launches a copy; the bundle ID override (from `DEVELOPMENT.md`) keeps it off the installed app's settings and permissions:
 
 ```sh
-xcodebuild test -project slapss.xcodeproj -scheme slapss -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project slapss.xcodeproj -scheme slapss -destination 'platform=macOS' -derivedDataPath build/dd.noindex CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual CODE_SIGN_ENTITLEMENTS= ENABLE_APP_SANDBOX=NO PRODUCT_BUNDLE_IDENTIFIER=com.example.slapss.tests
 ```
+
+`build/dd.noindex` keeps the built app out of Spotlight, so only `/Applications/slapss.app` shows up there.
 
 ## 1. Meeting browser window placement
 
@@ -16,6 +20,7 @@ Two settings, both off by default: open meetings in a new browser window, and al
 
 - Commits: `325abc0`, `86e73e3` (make-window and place-window sent as one script)
 - Files: `slapss/Calendar/BrowserPlacement.swift`, `BrowserWindowOpener.swift`, `ScreenPlacement.swift`, `MeetingURLOpener.swift`, `slapss/Settings/AppSettings.swift`, `SettingsView.swift`, `slapss/Info.plist` (`NSAppleEventsUsageDescription`), `slapss/slapss.entitlements` (`automation.apple-events`)
+- Upstream 2.4.2 added a Chrome Meet app option and an allowlist check at the top of `MeetingURLOpener.open`. Order in `openWithoutPausing`: Teams app, Chrome Meet app (if on and installed), then `BrowserWindowOpener`, then the plain open. Placement does not apply to a Meet link the Chrome Meet app takes.
 - Check: tests `BrowserPlacementTests`, `ScreenPlacementTests`. By hand: Settings > Joining meetings, turn on "Open meetings in a new browser window" and "Always on the built-in display", join a meeting with an external display attached. It opens in a new Safari window on the laptop screen.
 
 ## 2. App Sandbox off
@@ -48,12 +53,15 @@ Off-by-default setting. On join it pauses Music, TV, Spotify, VLC, and playing m
 `video.simplepractice.com` room links get a Join button. Exact host match, added last so other providers keep priority.
 
 - Commits: `4a4e49b`
-- Files: `slapss/Calendar/MeetingLinkDetector.swift`
-- Check: test `MeetingLinkDetectorTests` (SimplePractice cases).
+- Files: `slapss/Calendar/MeetingLinkDetector.swift` (the pattern, plus `case simplePractice` and the exact-host check in `MeetingProvider.resolve`)
+- Upstream 2.4.2 made `MeetingProvider.resolve` an allowlist that `MeetingURLOpener.open` enforces. A host missing there gets a Join button that opens nothing, so any upstream change to `resolve` must keep SimplePractice in it.
+- Check: test `MeetingLinkDetectorTests` (SimplePractice cases, including `testSimplePracticeRoomPassesTheOpenAllowlist`).
 
 ## 6. Unit test target and CI Test lane
 
 Adds the `slapssTests` target (no version settings of its own, so `release-check.yml` still passes) and a Test step in `build.yml`. Also pins upstream's 2.1.1 Zoom asset-URL fix.
+
+Upstream 2.4.2 added its own `slapssTests` target and the same CI Test step. The 2.4.2 merge took upstream's target, scheme entry and `build.yml` step, so the project file now differs from upstream only in `ENABLE_APP_SANDBOX` (item 2). What stays fork-only here is the fork's test files in `slapssTests/`.
 
 - Commits: `325abc0`, `247fcd5`, `0413377`, `d697dbc`
 - Files: `slapss.xcodeproj/project.pbxproj`, `slapss.xcodeproj/xcshareddata/xcschemes/slapss.xcscheme`, `.github/workflows/build.yml`, `slapssTests/`, `CONTRIBUTING.md`

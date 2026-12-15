@@ -9,9 +9,12 @@
 //  Behavior:
 //   - Microsoft Teams URLs are rewritten to `msteams://` so the desktop app
 //     handles them directly. Falls back to https if Teams.app isn't installed.
-//   - Zoom / Google Meet / Webex / others: their https join pages already
-//     redirect to the native app on launch via their own custom URL schemes,
-//     so opening the original URL is sufficient.
+//   - Google Meet URLs open in the Chrome-installed Google Meet web app when
+//     the user turned on Settings → Google Meet → "Open in the Chrome Google Meet
+//     app" and that app is installed. Otherwise the default browser.
+//   - Zoom / Webex / others: their https join pages already redirect to the
+//     native app on launch via their own custom URL schemes, so opening the
+//     original URL is sufficient.
 //   - When the user has turned on either browser-window preference, the https
 //     open is handed to `BrowserWindowOpener` instead. See `BrowserPlacement`.
 //
@@ -21,6 +24,39 @@ import Foundation
 
 @MainActor
 enum MeetingURLOpener {
+    /// Google Meet's Chrome web-app id. Fixed for Meet, so it is the same on
+    /// every Mac.
+    private static let chromeMeetAppID = "kjgfgldnnfoeklkmfkjfagphfepbbdan"
+
+    /// Bundle identifiers the Google Meet web app that Chrome installs into
+    /// `~/Applications/Chrome Apps.localized/` can have, most likely first.
+    /// Chrome builds them in `GetBundleIdentifierForShim`
+    /// (chrome/browser/web_applications/os_integration/mac/web_app_shortcut_mac.mm):
+    /// `com.google.Chrome.app.<app id>` for a multi-profile shim, or
+    /// `com.google.Chrome.app.<profile folder, spaces as hyphens>-<app id>`
+    /// for a shim tied to one profile. Profile folders are "Default" and
+    /// "Profile N"; the first few cover nearly everyone.
+    ///
+    /// The app is a thin shim: LaunchServices hands it the URL and Chrome
+    /// opens it in the Meet app window, since meet.google.com is inside the
+    /// app's scope.
+    static let chromeMeetAppBundleIDs: [String] = {
+        let base = "com.google.Chrome.app."
+        let profiles = ["Default"] + (1...9).map { "Profile-\($0)" }
+        return [base + chromeMeetAppID] + profiles.map { base + $0 + "-" + chromeMeetAppID }
+    }()
+
+    /// The installed Chrome Meet app, or nil. LaunchServices lookups, so this
+    /// works inside the sandbox without a file-access entitlement.
+    static var chromeMeetAppURL: URL? {
+        for bundleID in chromeMeetAppBundleIDs {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                return url
+            }
+        }
+        return nil
+    }
+
     /// - Parameter authUser: the Google `authuser` index for this meeting's
     ///   calendar, if the user configured one. When set and the URL is a
     ///   `meet.google.com` link, `?authuser=N` is applied so the meeting opens
@@ -42,32 +78,61 @@ enum MeetingURLOpener {
         placement: BrowserPlacement,
         pauseMedia: Bool
     ) {
+        // A link outside the allowlist opens nothing, so it must not pause
+        // anything either.
+        guard let provider = MeetingProvider.resolve(url) else { return }
         // Ahead of every branch below, so it applies whether the meeting opens
-        // in Teams, in a placed browser window, or in the plain workspace open.
-        // The open waits for the pause: run the other way round, the new
-        // meeting tab's own video could be one of the things paused.
-        guard pauseMedia else { openWithoutPausing(url, authUser: authUser, placement: placement); return }
+        // in Teams, in the Chrome Meet app, in a placed browser window, or in
+        // the plain workspace open. The open waits for the pause: run the other
+        // way round, the new meeting tab's own video could be one of the things
+        // paused.
+        guard pauseMedia else {
+            openWithoutPausing(url, provider: provider, authUser: authUser, placement: placement)
+            return
+        }
         MediaPauser.pausePlayingMedia {
-            openWithoutPausing(url, authUser: authUser, placement: placement)
+            openWithoutPausing(url, provider: provider, authUser: authUser, placement: placement)
         }
     }
 
-    private static func openWithoutPausing(_ url: URL, authUser: String?, placement: BrowserPlacement) {
-        let target = applyAuthUserIfNeeded(url, authUser: authUser)
-        let urlString = target.absoluteString
+    private static func openWithoutPausing(
+        _ url: URL,
+        provider: MeetingProvider,
+        authUser: String?,
+        placement: BrowserPlacement
+    ) {
+        let target = applyAuthUserIfNeeded(url, provider: provider, authUser: authUser)
 
-        if urlString.contains("teams.microsoft.com") || urlString.contains("teams.live.com") {
-            let deepLinkString = urlString.replacingOccurrences(of: "https://", with: "msteams://")
-            if let deepLink = URL(string: deepLinkString),
-               NSWorkspace.shared.urlForApplication(toOpen: deepLink) != nil {
-                NSWorkspace.shared.open(deepLink)
-                return
+        if provider == .teams || provider == .teamsLive {
+            if var components = URLComponents(url: target, resolvingAgainstBaseURL: false) {
+                components.scheme = "msteams"
+                if let deepLink = components.url,
+                   NSWorkspace.shared.urlForApplication(toOpen: deepLink) != nil {
+                    NSWorkspace.shared.open(deepLink)
+                    return
+                }
             }
         }
 
+        if provider == .googleMeet,
+           UserDefaults.standard.bool(forKey: AppSettings.openMeetInChromeAppKey),
+           let meetApp = chromeMeetAppURL {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.open([target], withApplicationAt: meetApp, configuration: configuration) { _, error in
+                // The shim can fail to launch (Chrome removed but the shim
+                // left behind). Don't lose the join: use the default browser.
+                guard error != nil else { return }
+                Task { @MainActor in NSWorkspace.shared.open(target) }
+            }
+            return
+        }
+
         // Placement is a browser-window concern, so it deliberately does not
-        // apply to the msteams:// branch above — a native Teams window is not
-        // a browser window and has no URL scheme for placing it.
+        // apply to the msteams:// branch or the Chrome Meet app above — a
+        // native Teams window or an installed web app is not a browser window
+        // the user asked to place, and the Meet app setting is the more
+        // specific choice for a Meet link.
         if BrowserWindowOpener.open(target, placement: placement) { return }
 
         NSWorkspace.shared.open(target)
@@ -89,9 +154,9 @@ enum MeetingURLOpener {
     /// links. Leaves every other URL untouched. Replacing rather than blindly
     /// appending guards against a meeting link that already carries an
     /// `authuser` value.
-    private static func applyAuthUserIfNeeded(_ url: URL, authUser: String?) -> URL {
-        guard let authUser, !authUser.isEmpty,
-              let host = url.host, host.contains("meet.google.com"),
+    private static func applyAuthUserIfNeeded(_ url: URL, provider: MeetingProvider, authUser: String?) -> URL {
+        guard provider == .googleMeet,
+              let authUser, !authUser.isEmpty,
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { return url }
 

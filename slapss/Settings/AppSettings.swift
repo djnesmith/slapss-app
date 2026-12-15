@@ -40,6 +40,7 @@ final class AppSettings: ObservableObject {
         static let showAlertOnAllScreens = "slapss.showAlertOnAllScreens"
         static let authUserByCalendar = "slapss.authUserByCalendar"
         static let enableGoogleAuthUser = "slapss.enableGoogleAuthUser"
+        static let openMeetInChromeApp = AppSettings.openMeetInChromeAppKey
         static let overlayLeadTimeSeconds = "slapss.overlayLeadTimeSeconds"
         static let showReminderOverlay = "slapss.showReminderOverlay"
         static let onlyAcceptedMeetings = "slapss.onlyAcceptedMeetings"
@@ -167,12 +168,31 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(pauseMediaOnJoin, forKey: Key.pauseMediaOnJoin) }
     }
 
+    /// Pre-folded, trimmed, non-empty copies of `alertExcludedKeywords` so
+    /// `isAlertExcluded(title:)` avoids repeating Unicode folding on every
+    /// watchdog tick and agenda render.
+    private var foldedExcludedKeywords: [String] = []
+
     /// Words that switch off the full-screen alert and lead notification for
     /// meetings whose title contains them ("Lunch", "PTO"). Like
     /// `onlyAcceptedMeetings` this is scheduler-only: matching meetings stay
     /// in the popover, marked as alert-off. Default: empty.
     @Published var alertExcludedKeywords: [String] {
-        didSet { defaults.set(alertExcludedKeywords, forKey: Key.alertExcludedKeywords) }
+        didSet {
+            defaults.set(alertExcludedKeywords, forKey: Key.alertExcludedKeywords)
+            foldedExcludedKeywords = Self.foldKeywords(alertExcludedKeywords)
+        }
+    }
+
+    private static func fold(_ string: String) -> String {
+        string.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    private static func foldKeywords(_ keywords: [String]) -> [String] {
+        keywords.compactMap { keyword in
+            let folded = fold(keyword.trimmingCharacters(in: .whitespaces))
+            return folded.isEmpty ? nil : folded
+        }
     }
 
     /// True when `title` contains one of `alertExcludedKeywords` at the start
@@ -180,13 +200,9 @@ final class AppSettings: ObservableObject {
     /// "Lunches", "pto" does not match "Crypto sync". Plain substring search,
     /// no regex, so nothing the user types is interpreted.
     func isAlertExcluded(title: String) -> Bool {
-        let fold: (String) -> String = {
-            $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        }
-        let t = fold(title)
-        return alertExcludedKeywords.contains { keyword in
-            let k = fold(keyword.trimmingCharacters(in: .whitespaces))
-            guard !k.isEmpty else { return false }
+        guard !foldedExcludedKeywords.isEmpty else { return false }
+        let t = Self.fold(title)
+        return foldedExcludedKeywords.contains { k in
             var from = t.startIndex
             while let r = t.range(of: k, range: from..<t.endIndex) {
                 if r.lowerBound == t.startIndex { return true }
@@ -206,6 +222,21 @@ final class AppSettings: ObservableObject {
     @Published var enableGoogleAuthUser: Bool {
         didSet { defaults.set(enableGoogleAuthUser, forKey: Key.enableGoogleAuthUser) }
     }
+
+    /// When true, `meet.google.com` join links open in the Google Meet web
+    /// app installed from Chrome ("Install Google Meet" / Cast, save and
+    /// share → Install page as app) instead of the default browser. Falls
+    /// back to the default browser when that app isn't installed. Off by
+    /// default, so existing users see no change.
+    @Published var openMeetInChromeApp: Bool {
+        didSet { defaults.set(openMeetInChromeApp, forKey: Key.openMeetInChromeApp) }
+    }
+
+    /// Public because `MeetingURLOpener` reads it straight from
+    /// `UserDefaults.standard`: one of its callers (the notification "Join"
+    /// action in `AppDelegate`) has no `AppSettings` to pass in. Same reason
+    /// as `persistedBrowserPlacement()`.
+    nonisolated static let openMeetInChromeAppKey = "slapss.openMeetInChromeApp"
 
     /// Color theme for the popover and the full-screen overlay. Default:
     /// `.sunset` — the original look, so existing users see no change.
@@ -299,6 +330,9 @@ final class AppSettings: ObservableObject {
         // Defaults to false (UserDefaults.bool returns false for a missing key).
         self.enableGoogleAuthUser = defaults.bool(forKey: Key.enableGoogleAuthUser)
 
+        // Defaults to false (UserDefaults.bool returns false for a missing key).
+        self.openMeetInChromeApp = defaults.bool(forKey: Key.openMeetInChromeApp)
+
         // Defaults to 0 (at exact start). UserDefaults.integer returns 0 for a
         // missing key, which is exactly the legacy behaviour — no dance needed.
         self.overlayLeadTimeSeconds = defaults.integer(forKey: Key.overlayLeadTimeSeconds)
@@ -313,7 +347,9 @@ final class AppSettings: ObservableObject {
         // Defaults to false (UserDefaults.bool returns false for a missing key)
         // so existing users keep firing overlays for tentative meetings.
         self.onlyAcceptedMeetings = defaults.bool(forKey: Key.onlyAcceptedMeetings)
-        self.alertExcludedKeywords = defaults.stringArray(forKey: Key.alertExcludedKeywords) ?? []
+        let storedExcludedKeywords = defaults.stringArray(forKey: Key.alertExcludedKeywords) ?? []
+        self.alertExcludedKeywords = storedExcludedKeywords
+        self.foldedExcludedKeywords = Self.foldKeywords(storedExcludedKeywords)
 
         // Also false by default, and for a stronger reason than the one above:
         // the feature is inert without a permission grant.

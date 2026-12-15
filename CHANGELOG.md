@@ -20,6 +20,16 @@ GitHub Releases are generated from it.
 - New: **SimplePractice** video rooms are now recognised as meeting links, so appointments with one get a Join button like any other online meeting.
 - Fixed: the per-calendar Google account option (Settings → Calendars) was missing from some calendars. If you had renamed a Google account in System Settings — common for a work Google Workspace account — its calendars were the ones that lost the option. Every calendar now offers it.
 - Removed: upstream's App Store rating prompt (added in 2.2.3). This build doesn't come from the App Store, so it never asks.
+- With **Open in the Chrome Google Meet app** (new in 2.4.2) turned on, Google Meet links go to that app; the new-window and built-in-display settings apply to every other meeting link.
+
+## v2.4.2 — December 15, 2026
+
+- **New:** Google Meet links can open in the Google Meet app you installed from Chrome, instead of your default browser. Turn it on in Preferences under Google Meet. It is off by default, and if the app is not installed, links open in your browser as before.
+- **Improved:** If you use several Google or Microsoft 365 calendars, Slapss now updates them at the same time instead of one by one, and downloads only the details it shows.
+- **Improved:** Slapss does less work in the background while the menu bar popover is closed, and while a full-screen alert is on screen.
+- **Improved:** Microsoft 365 stays signed in more reliably.
+- **Fixed:** Turning **Only alert for accepted meetings** on or off now takes effect right away, including for heads-up notifications that were already scheduled.
+- **Fixed:** The **Join** button now appears only for links on the real address of a supported meeting service. A lookalike address in an invitation is ignored.
 
 ## v2.4.1 — November 30, 2026
 

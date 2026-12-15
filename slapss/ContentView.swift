@@ -88,11 +88,12 @@ struct MenuBarContentView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var scheduler: AlertScheduler
     @EnvironmentObject private var lm: LocalizationManager
+    @EnvironmentObject private var popoverVisibility: PopoverVisibilityMonitor
 
-    /// Tick the popup once a minute so the "Up next · 12m" pill, the live
-    /// in-progress remainder, and the buckets between Later/Earlier all
-    /// follow real time without manual nudging.
-    @StateObject private var clock = TickClock(interval: 30)
+    /// Tick the popup every 30s while visible so the "Up next · 12m" pill,
+    /// the live in-progress remainder, and the buckets between Later/Earlier
+    /// all follow real time without waking the main thread while hidden.
+    @StateObject private var clock = TickClock(interval: 30, startImmediately: false)
 
     /// macOS 14+ environment action for opening the Settings scene declared
     /// on the App. We use this instead of `SettingsLink` because the link
@@ -130,7 +131,17 @@ struct MenuBarContentView: View {
             }
         }
         .background(Tokens.paper)
+        .onChange(of: popoverVisibility.isVisible) { _, isVisible in
+            if isVisible {
+                clock.resume()
+            } else {
+                clock.pause()
+            }
+        }
         .onAppear {
+            if popoverVisibility.isVisible {
+                clock.resume()
+            }
             Self.disableMenuBarPopoverAnimation()
             // Wire the right-click "Preferences" menu item to SwiftUI's
             // openSettings action. Must be set here (inside the SwiftUI
@@ -882,8 +893,12 @@ private struct HeroCardView: View {
                 // the popover can't resize off it; same scoped-animation
                 // pattern as the agenda chevron.
                 .contentTransition(.numericText(countsDown: true))
-                .animation(.snappy(duration: 0.35), value: pillText)
-                .transaction { $0.disablesAnimations = false }
+                .animation(popoverVisibility.isVisible ? .snappy(duration: 0.35) : nil, value: pillText)
+                .transaction {
+                    if popoverVisibility.isVisible {
+                        $0.disablesAnimations = false
+                    }
+                }
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
@@ -1588,9 +1603,28 @@ private struct FooterButton: View {
 @MainActor
 final class TickClock: ObservableObject {
     @Published var date = Date()
+    private let interval: TimeInterval
     private var timer: Timer?
 
-    init(interval: TimeInterval = 15) {
+    init(interval: TimeInterval = 15, startImmediately: Bool = true) {
+        self.interval = interval
+        if startImmediately {
+            startTimer()
+        }
+    }
+
+    func resume() {
+        date = Date()
+        guard timer == nil else { return }
+        startTimer()
+    }
+
+    func pause() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func startTimer() {
         // NOT `Timer.scheduledTimer`: that enrolls in the `.default` runloop
         // mode, which is throttled by App Nap and suspended during menu/event
         // tracking — the menu bar minute counter would freeze while a menu is

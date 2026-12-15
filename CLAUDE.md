@@ -124,6 +124,9 @@ A `settings.$foo.sink` runs in `willSet`: inside it, `settings.foo` still holds 
 ### Testing a Debug build while another copy runs
 Two running processes named `slapss` confuse System Events: it resolves both to the first pid, so AppleScript/JXA reads and clicks land in the wrong app, and ⌘, goes to whichever is frontmost. Quit the other copy first. Also: `defaults read/write/export com.cancetin.slapss` (the bare domain) targets the sandbox container `~/Library/Containers/com.cancetin.slapss` once one exists, not `~/Library/Preferences/com.cancetin.slapss.plist`, which every build of this unsandboxed fork reads. A container left by earlier sandboxed builds still exists on David's machine, so the bare domain returns stale values there; pass the plist path instead. To try a value in a Debug build without writing David's real settings, seed it through the argument domain (`-slapss.alertExcludedKeywords '(Lunch, "Focus time")'`; quote anything with a space or the whole value silently parses as a string).
 
+### Unit tests are hosted in the app, so running them launches it
+`slapssTests` uses `TEST_HOST`, so a plain local `xcodebuild test` starts Slapss under the shipping bundle ID, next to the installed copy and on its settings and permissions. Use the command in `DEVELOPMENT.md`, which overrides the bundle ID.
+
 ### One design language since 2.2.0, built from three shared pieces
 The alert, popover, onboarding and Settings share: `meshCard(theme:cornerRadius:energy:animating:)` and `ctaFill(_:cornerRadius:enabled:)` (Theme.swift), and `glassSurface(cornerRadius:fill:)` + `Tokens.edgeTop/edgeBottom` (ContentView.swift). New surfaces should use these rather than restyling locally. The mesh appears only on "brand moment" cards (popover hero, onboarding welcome, About banner, theme swatches); lists stay calm. Settings keeps the native grouped `Form` on purpose. Every animated mesh takes an `animating` flag tied to real visibility: `PopoverVisibilityMonitor` in the popover, `controlActiveState == .key` in windows.
 
@@ -465,7 +468,7 @@ Two related details:
 - `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` live in `slapss.xcodeproj/project.pbxproj` (two occurrences each — Debug + Release).
 - **Only `MARKETING_VERSION` matters for a release.** Bump both its occurrences together, and always ask David for the number first.
 - **`CURRENT_PROJECT_VERSION` is dead weight.** Upstream's Xcode Cloud assigns the build number itself, sequentially per product, and overrides whatever the project says (the committed value read `15` while App Store Connect had already delivered build 17), and a local build only stamps it into `CFBundleVersion` (currently 15), which nothing consumes. Don't bump it, and don't trust it — upstream's real counter lives in Can's App Store Connect → Xcode Cloud → Settings → Build Number.
-- Current version: **2.4.1**
+- Current version: **2.4.2**
 - The tree is **not sandboxed** as of the browser-window work; Can's App Store build is. See the App Sandbox gotcha before changing `ENABLE_APP_SANDBOX`.
 
 ---

@@ -50,10 +50,12 @@ It's the cheapest way to avoid work that won't be merged.
    ```
    xcodebuild build -project slapss.xcodeproj -scheme slapss -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
    ```
-   Run the unit tests too. They need no signing and no calendar access, but the
-   test host launches the app, so expect a menu bar item to appear briefly:
+   Run the unit tests too. They need no calendar access, but the test host
+   launches the app, so expect a menu bar item to appear briefly. The bundle ID
+   override keeps that copy off your installed Slapss's settings and permissions
+   (see [`DEVELOPMENT.md`](DEVELOPMENT.md#building-from-source)):
    ```
-   xcodebuild test -project slapss.xcodeproj -scheme slapss -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+   xcodebuild test -project slapss.xcodeproj -scheme slapss -destination 'platform=macOS' CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual CODE_SIGN_ENTITLEMENTS= ENABLE_APP_SANDBOX=NO PRODUCT_BUNDLE_IDENTIFIER=com.example.slapss.tests
    ```
 3. **Keep the diff focused.** One concern per pull request. Don't reformat
    surrounding code.
