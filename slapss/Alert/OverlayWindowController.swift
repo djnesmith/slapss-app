@@ -48,6 +48,7 @@ final class OverlayWindowController {
         let lm: LocalizationManager
         /// Color theme captured at fire time — see `AlertView.theme`.
         let theme: AppTheme
+        let translucentBackdrop: Bool
         /// Shared by every mirrored window so Return presses the button on
         /// all of them.
         let press = OverlayPressState()
@@ -66,7 +67,8 @@ final class OverlayWindowController {
         onSnoozeUntilEnd: @escaping () -> Void,
         mirrorOnAllScreens: Bool,
         lm: LocalizationManager,
-        theme: AppTheme
+        theme: AppTheme,
+        translucentBackdrop: Bool
     ) {
         let presentation = Presentation(
             meeting: meeting,
@@ -77,14 +79,19 @@ final class OverlayWindowController {
             onSnoozeUntilEnd: onSnoozeUntilEnd,
             mirrorOnAllScreens: mirrorOnAllScreens,
             lm: lm,
-            theme: theme
+            theme: theme,
+            translucentBackdrop: translucentBackdrop
         )
 
         // Remember the frontmost app only when an alert isn't already up, so a
         // mid-alert rebuild doesn't capture the overlay itself.
         let isFreshAlert = windows.isEmpty
         if isFreshAlert {
-            previousApp = NSWorkspace.shared.frontmostApplication
+            // Never remember Slapss itself: when a real alert closes the
+            // preview just before opening, Slapss can still be frontmost, and
+            // restoring focus to ourselves would strand the user in Settings.
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            previousApp = frontmost == NSRunningApplication.current ? nil : frontmost
         }
 
         activePresentation = presentation
@@ -153,6 +160,7 @@ final class OverlayWindowController {
             let rootView = AlertView(
                 meeting: presentation.meeting,
                 theme: presentation.theme,
+                translucentBackdrop: presentation.translucentBackdrop,
                 onJoin: presentation.onJoin,
                 onComplete: presentation.onComplete,
                 onDismiss: presentation.onDismiss,

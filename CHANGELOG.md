@@ -22,6 +22,13 @@ GitHub Releases are generated from it.
 - Removed: upstream's App Store rating prompt (added in 2.2.3). This build doesn't come from the App Store, so it never asks.
 - With **Open in the Chrome Google Meet app** (new in 2.4.2) turned on, Google Meet links go to that app; the new-window and built-in-display settings apply to every other meeting link.
 
+## v2.4.3 — December 24, 2026
+
+- **New:** You can preview the full-screen alert from Preferences, with your own theme and display settings, without waiting for a meeting.
+- **New:** The full-screen alert can have a see-through background, so you can still see what's behind it. Turn on **See-through alert background** in Preferences under Theme. It is off by default.
+
+Thanks to [@synox](https://github.com/synox) for both.
+
 ## v2.4.2 — December 15, 2026
 
 - **New:** Google Meet links can open in the Google Meet app you installed from Chrome, instead of your default browser. Turn it on in Preferences under Google Meet. It is off by default, and if the app is not installed, links open in your browser as before.

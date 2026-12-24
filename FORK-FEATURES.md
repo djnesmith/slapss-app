@@ -4,7 +4,7 @@ Read this before merging upstream. Every item must still work after the merge.
 
 Branch: `main`. Merge `upstream/main` in (never rebase) and take upstream's version numbers as they are.
 
-Based on upstream v2.4.2 (`d1ca7db`, merged 2026-12-15).
+Based on upstream v2.4.3 (`a88a9ab`, merged 2026-12-24).
 
 Test suite (covers most items below). The tests are hosted in the app, so this launches a copy; the bundle ID override (from `DEVELOPMENT.md`) keeps it off the installed app's settings and permissions:
 

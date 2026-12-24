@@ -16,6 +16,7 @@ struct SettingsView: View {
     @EnvironmentObject private var lm: LocalizationManager
 
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     /// The About banner's mesh drifts only while this window is key.
     @Environment(\.controlActiveState) private var activeState
 
@@ -158,6 +159,14 @@ struct SettingsView: View {
 
             Section(lm["settings.section.theme"]) {
                 ThemeSwatchPicker()
+                // No effect under Reduce Transparency, so don't offer it there.
+                Toggle(lm["settings.alert.translucent"], isOn: $settings.translucentAlertBackdrop)
+                    .disabled(reduceTransparency)
+                Button {
+                    AlertPreview.show(settings: settings, lm: lm)
+                } label: {
+                    Label(lm["settings.alert.preview"], systemImage: "play.rectangle")
+                }
             }
 
             Section(lm["settings.section.alert"]) {
